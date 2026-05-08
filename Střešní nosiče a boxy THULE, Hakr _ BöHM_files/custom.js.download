@@ -1,0 +1,1385 @@
+//"use strict";
+
+var ga          = (typeof ga === 'function');
+var baseUrl     = $('html').data('baseurl');
+var page        = $('html').data('page');
+var lang        = $('html').attr('lang');
+var url_images  = $('html').data('images');
+var url_images2 = $('html').data('images2');
+
+/*var lazyLoadInstance = new LazyLoad({
+  elements_selector: '.lazy'
+  // ... more custom settings?
+});
+
+$(document).ready(function () {
+  dropdowns();
+});*/
+
+// fce pro parametry z url
+function getParameterByName(name, url) {
+  if (!url) {
+    url = window.location.href;
+  }
+  name        = name.replace(/[\[\]]/g, "\\$&");
+  var regex   = new RegExp("[?&]" + name + "(=([^&#]*)|&|#|$)"),
+      results = regex.exec(url);
+  if (!results)
+    return null;
+  if (!results[2])
+    return '';
+  return decodeURIComponent(results[2].replace(/\+/g, " "));
+}
+
+$.fn.serializeObject = function () {
+  var o     = {};
+  o['send'] = true;
+  var a     = this.serializeArray();
+  $.each(a, function () {
+    if (o[this.name]) {
+      if (!o[this.name].push) {
+        o[this.name] = [o[this.name]];
+      }
+      o[this.name].push(this.value || '');
+    } else {
+      o[this.name] = this.value || '';
+    }
+  });
+  return o;
+};
+
+function arrayRemove(arr, value) {
+  return arr.filter(function (ele) {
+    return ele !== value;
+  });
+}
+
+function isPage(page) {
+  return $('html').data('page') === page;
+}
+
+
+function checkLocalStorage() {
+  // Safari, in Private Browsing Mode, looks like it supports localStorage but all calls to setItem
+  // throw QuotaExceededError. We're going to detect this and just silently drop any calls to setItem
+  // to avoid the entire page breaking, without having to do a check at each usage of Storage.
+  if (typeof localStorage === 'object') {
+    try {
+      localStorage.setItem('localStorage', 1);
+      localStorage.removeItem('localStorage');
+      return true;
+    } catch (e) {
+      Storage.prototype._setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem  = function () {
+      };
+      return false;
+      //alert('Your web browser does not support storing settings locally. In Safari, the most common cause of this is using "Private Browsing Mode".
+      // Some settings may not save or some features may not work properly for you.');
+    }
+  }
+}
+
+function setCookie(name, value, days) {
+  var expires = "";
+  if (days) {
+    var date = new Date();
+    date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
+    expires = "; expires=" + date.toGMTString();
+  }
+  document.cookie = name + "=" + value + expires + "; path=/;SameSite=Strict";
+}
+
+function getCookie(name) {
+  var nameEQ = name + "=";
+  var ca     = document.cookie.split(';');
+  for (var i = 0; i < ca.length; i++) {
+    var c = ca[i];
+    while (c.charAt(0) === ' ') c = c.substring(1, c.length);
+    if (c.indexOf(nameEQ) === 0) {
+      return c.substring(nameEQ.length, c.length);
+    }
+  }
+  return null;
+}
+$(document).ready(function () {
+  hideOtherOptions();
+
+  // platebni metody a schovani kombinaci
+  $('div.zd-row').hide();
+  $("input[name='zpusob_platby_selector']").each(function () {
+    if ($(this).is(':checked')) {
+      var zpAlias = $(this).attr('data-zp-alias');
+      $('div.zd-row.' + zpAlias).show();
+    }
+  }).click(function () {
+    var zpAlias = $(this).attr('data-zp-alias');
+    $('div.zd-row').hide();
+    //$('div.zd-row.' + zpAlias).show().find("input[name='zpusob_dopravy']").first().prop("checked", true);
+    $('div.zd-row.' + zpAlias).show();
+    $("input[name='zpusob_dopravy']").prop("checked", false);
+    hideOtherOptions();
+    showOtherOptions($("input[name='zpusob_dopravy']:checked"));
+    hideLastLine();
+  });
+  hideLastLine();
+
+  $("input[name='zpusob_dopravy']").each(function () {
+    showOtherOptions($(this));
+  }).click(function () {
+    hideOtherOptions();
+    showOtherOptions($(this));
+  });
+
+  $(document).on('change', 'select[name="osobni_odber"]', function () {
+    $('select[name="osobni_odber"]').val($(this).val());
+  });
+
+  if ($('#naPoste').length) {
+    init_post_buttons();
+  }
+
+  window.ppl_parcel_modal_loaded = false;
+  if ($('#ppl-parcelshop-map').length) {
+    // druhy dopravy se dotahuji ajaxem
+    setTimeout(() => {
+      init_ppl();
+    }, 200);
+  }
+});
+
+function showOtherOptions(zd) {
+  if (zd.is(':checked')) {
+    if (zd.hasClass('baliknapostu')) {
+      zd.parents('.zd-row').find('.button-baliknapostu').show();
+    } else if (zd.hasClass('pplparcel')) {
+      zd.parents('.zd-row').find('.button-pplparcel').show();
+    } else if (zd.hasClass('osobne')) {
+      zd.parents('.zd-row').find('.osobne').show();
+    }
+    $("div." + zd.attr('data-zd-id')).show();
+  }
+}
+
+function hideOtherOptions() {
+  $(".button-baliknapostu").hide();
+  $(".button-pplparcel").hide();
+  $("div.osobne").hide();
+  $("div.zd-popis").hide();
+}
+
+function init_post_buttons() {
+  $("#ceskapostapobocky_form").submit(function () {
+    $.ajax({
+      type:    "POST",
+      url:     '',
+      data:    $(this).serialize(),
+      success: function (data) {
+        $('#naPoste').html($(data).find('#naPoste').html());
+        init_post_buttons();
+      }
+    });
+
+    return false;
+  });
+
+  $(".ceskapostapobocky_form_select").submit(function () {
+    $.ajax({
+      type:    "POST",
+      url:     '',
+      data:    $(this).serialize(),
+      success: function (data) {
+        $('#naPoste').html($(data).find('#naPoste').html());
+        $('input[name=selected_post_office]').val($(data).find('#sel_post').html())
+        $('.selected_post_office_value').html($(data).find('#sel_post').html())
+        var magnificPopup = $.magnificPopup.instance;
+        if (magnificPopup) {
+          magnificPopup.close();
+        }
+
+        $('input[name=selected_ppl_parcelbox]').val('');
+        $('input[name=selected_ppl_parcelbox_id]').val('');
+        $('input[name=selected_ppl_parcelbox_name]').val('');
+        $('input[name=selected_ppl_parcelbox_street]').val('');
+        $('input[name=selected_ppl_parcelbox_zipCode]').val('');
+        $('input[name=selected_ppl_parcelbox_city]').val('');
+        $('input[name=selected_ppl_parcelbox_country]').val('');
+        $('input[name=selected_ppl_parcelbox_code]').val('');
+        $('.selected_ppl_parcelbox_value').html('');
+
+        init_post_buttons();
+      }
+    });
+
+    return false;
+  });
+}
+
+function hideLastLine() {
+  $('.zd-row').css('border-bottom-width', '1px');
+  $('.zd-row:visible:last').css('border-bottom-width', '0');
+}
+
+function init_ppl() {
+  const elements = document.querySelectorAll(".button-pplparcel");
+  elements.forEach((ele) => {
+    ele.addEventListener("click", () => {
+      // Osetreni aby se nacetla cela mapa, neposlouchalo to
+      setTimeout(() => {
+        if (!window.ppl_parcel_modal_loaded) {
+          // Create a link element to load the main.css file
+          var link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href = "https://www.ppl.cz/sources/map/main.css";
+
+          // Create a script element to load the main.js file
+          var script = document.createElement("script");
+          script.src = "https://www.ppl.cz/sources/map/main.js";
+
+          // Add the script+href link to the document head
+          document.head.appendChild(link);
+          document.head.appendChild(script);
+
+          //const body = document.querySelector('body');
+          //if (body) {
+          //  const rect = body.getBoundingClientRect();
+          //  const widgetWidth = rect.width;
+          //  const widgetHeight = rect.height;
+          //  if (widgetWidth > 570) {
+          //    setTimeout(() => {
+          //      const mapElement = document.querySelector('#ppl-parcel-shop-map');
+          //      if (mapElement) {
+          //      mapElement.style.height = '700px';
+          //      }
+          //    }, 2000);
+          //  }
+          //}
+
+          window.ppl_parcel_modal_loaded = true;
+        }
+      }, 200);
+    });
+  });
+
+  document.addEventListener(
+    "ppl-parcelshop-map",
+    (event) => {
+      // Zde je možné získat data výdejního místa skrze atribut event.detail
+      ppl_parcel_handler(event.detail);
+      //console.log("Vybraný parcel shop:", event.detail)
+    }
+  );
+}
+
+function ppl_parcel_handler(box) {
+  // console.log(box);
+  const sendData = {
+    ppl_parcelbox_id: box.id,
+    ppl_parcelbox_code: box.code,
+    ppl_parcelbox_name: box.name,
+    ppl_parcelbox_street: box.street,
+    ppl_parcelbox_zipCode: box.zipCode,
+    ppl_parcelbox_city: box.city,
+    ppl_parcelbox_country: box.country,
+  };
+  $.ajax({
+    type:    "POST",
+    url:     '',
+    data:    serializeObject(sendData),
+    success: function () {
+      const pplParcelbox = sendData.ppl_parcelbox_name
+          + ', ' + sendData.ppl_parcelbox_street
+          + ', ' + sendData.ppl_parcelbox_zipCode
+          + ', ' + sendData.ppl_parcelbox_city
+          + ', ' + sendData.ppl_parcelbox_country
+          + ', ' + sendData.ppl_parcelbox_code;
+      $('input[name=selected_ppl_parcelbox]').val(pplParcelbox);
+      $('input[name=selected_ppl_parcelbox_id]').val(sendData.ppl_parcelbox_id);
+      $('input[name=selected_ppl_parcelbox_name]').val(sendData.ppl_parcelbox_name);
+      $('input[name=selected_ppl_parcelbox_street]').val(sendData.ppl_parcelbox_street);
+      $('input[name=selected_ppl_parcelbox_zipCode]').val(sendData.ppl_parcelbox_zipCode);
+      $('input[name=selected_ppl_parcelbox_city]').val(sendData.ppl_parcelbox_city);
+      $('input[name=selected_ppl_parcelbox_country]').val(sendData.ppl_parcelbox_country);
+      $('input[name=selected_ppl_parcelbox_code]').val(sendData.ppl_parcelbox_code);
+      $('.selected_ppl_parcelbox_value').html(pplParcelbox);
+
+      $('input[name=selected_post_office]').val('');
+      $('.selected_post_office_value').html('');
+      var magnificPopup = $.magnificPopup.instance;
+      if (magnificPopup) {
+        magnificPopup.close();
+      }
+    }
+  });
+
+  function serializeObject(obj) {
+    return Object.keys(obj)
+        .map(key => `${encodeURIComponent(key)}=${encodeURIComponent(obj[key])}`)
+        .join('&');
+  }
+}
+$(document).ready(function () {
+  init_product_forms();
+});
+
+function init_product_forms() {
+  $(".filter__button, .filter-button-js-func, .collapse-div").bind("tap", function () {
+    $(this).toggleClass("active");
+    $(".filterTrigger").remove();
+    var id = $(this).attr("href");
+    $(id).slideToggle();
+    return false;
+  });
+
+  $("#per-page, #order-by, .filter-price-slider").on({
+    change: function () {
+      $('#form1').submit();
+    }
+  });
+
+  $("#form1").submit(function () {
+    $('#all-page-products-content').css('position', 'relative').append('<div class="noloader-products-wait"></div><div class="loader-products-wait"></div>');
+    $.ajax({
+      type:    "POST",
+      url:     baseUrlF(),
+      data:    $("#form1, #filtrace").serialize(),
+      success: function (data) {
+        $('#all-page-products-content').html($(data).find('#all-page-products-content').html());
+        init_product_forms();
+        customJsSelect();
+      }
+    });
+
+    return false;
+  });
+
+  $('.pagination:not(.no-ajax) ul.pagination-list li a').click(function () {
+    /*$('#all-page-products-content').css('position', 'relative').append('<div class="noloader-products-wait"></div><div class="loader-products-wait"></div>');
+     $('html, body').animate({
+     scrollTop: $("#all-page-products-content").offset().top
+     }, 2000);
+     $.ajax({
+     type: "GET",
+     url: $(this).attr('href'),
+     data: $("#filtrace").serialize(),
+     success: function(data)
+     {
+     $('#all-page-products-content').html($(data).find('#all-page-products-content').html());
+     init_product_forms();
+     }
+     });
+
+     return false;*/
+  });
+
+  $("#filtrace select").on({
+    change: function () {
+      $('#filtrace').submit();
+    }
+  });
+
+  $("#filtrace").submit(function () {
+    $('#all-page-products-content').css('position', 'relative').append('<div class="noloader-products-wait"></div><div class="loader-products-wait"></div>');
+    $.ajax({
+      type:    "POST",
+      url:     baseUrlF(),
+      data:    $("#filtrace").serialize(),
+      success: function (data) {
+        $('#all-page-products-content').html($(data).find('#all-page-products-content').html());
+        init_product_forms();
+        //$('.filter__button').trigger('click');
+        $(".filter__button").addClass("active");
+        $("#filter-detail").show();
+        customJsSelect();
+        $("#f_automobilka").select2();
+        $("#f_rok").select2();
+        $("#f_model").select2();
+      }
+    });
+
+    return false;
+  });
+
+  $('#filtrace .filter__manufacturer a').click(function () {
+    var pole    = $('#filtrace #f_vyrobce').val();
+    var newItem = $(this).attr('data-value');
+
+    if (newItem === "") {
+      pole = "";
+    } else {
+      if (pole === "") {
+        pole = new Array(newItem);
+        pole = JSON.stringify(pole);
+      } else {
+        pole = JSON.parse(pole);
+        if (jQuery.inArray(newItem, pole) >= 0) {
+          pole = jQuery.grep(pole, function (value) {
+            return value != newItem;
+          });
+        } else {
+          pole.push(newItem);
+        }
+        if (pole.length === 0) {
+          pole = "";
+        } else {
+          pole = JSON.stringify(pole);
+        }
+      }
+    }
+
+    $('#filtrace #f_vyrobce').val(pole);
+    $('#all-page-products-content').css('position', 'relative').append('<div class="noloader-products-wait"></div><div class="loader-products-wait"></div>');
+    $.ajax({
+      type:    "POST",
+      url:     baseUrlF(),
+      data:    $("#filtrace").serialize(),
+      success: function (data) {
+        $('#all-page-products-content').html($(data).find('#all-page-products-content').html());
+        init_product_forms();
+        //$('.filter__button').trigger('click');
+        $(".filter__button").addClass("active");
+        $("#filter-detail").show();
+        //urlAddProducers();
+        customJsSelect();
+        $("#f_automobilka").select2();
+        $("#f_rok").select2();
+        $("#f_model").select2();
+      }
+    });
+
+    return false;
+  });
+
+  init_product_ajax_load();
+}
+
+function init_product_ajax_load() {
+  $('#next-page-ajax-products-content a.load-more-products-ajax').click(function () {
+    $.ajax({
+      type:    "GET",
+      url:     $(this).attr('data-page'),
+      data:    $("#filtrace").serialize(),
+      success: function (data) {
+        $('#all-page-products-content .product-list').append($(data).find('#all-page-products-content .product-list').html());
+        $('#next-page-ajax-products-content').html($(data).find('#next-page-ajax-products-content').html());
+        init_product_ajax_load();
+      }
+    });
+
+    return false;
+  });
+}
+
+function baseUrlF() {
+  var href = window.location.href;
+  newHref  = href.replace(/#?[?|&]v=[^&]+/i, '');
+  return href;
+}
+
+/*function urlAddProducers() {
+  var aliases = $('.filter__manufacturer').attr('data-vyrobci');
+  var href    = window.location.href;
+  newHref     = href.replace(/#?[?|&]v=[^&]+/i, '');
+  if (newHref.indexOf('&') > 0 && newHref.indexOf('?') === -1) {
+    newHref = newHref.replace('&', '?');
+  }
+  if (aliases) {
+    if (newHref.indexOf('?') > 0) {
+      newHref += '&v=' + aliases;
+    } else {
+      newHref += '?v=' + aliases;
+    }
+  }
+  window.history.pushState({}, '', newHref);
+}*/
+
+$(window).on("scroll", function() {
+  ($('#filter-detail').is(":hidden") && 50 < $(document).scrollTop() ? $(".filterTrigger").addClass("filterTriggerShow") : $(".filterTrigger").removeClass("filterTriggerShow"));
+})
+$(document).ready(function () {
+  init_basket_forms();
+
+  // header basket
+  var products = $(".header-basket__count").html();
+  if (Number(products) >= 1) {
+    $('.header-basket a').click(function () {
+      $(".basket-list-header").css({"display": "block"});
+    });
+    $('#basket-mobile-btn').click(function () {
+      console.log($(".basket-list-header").css("display"));
+      if ($(".basket-list-header").css("display") == "block") {
+        $(".basket-list-header").css({"display": "none"});
+      } else {
+        $(".basket-list-header").css({"display": "block"});
+      }
+    });
+    $('.basket-list-header').mouseleave(function () {
+      $(".basket-list-header").css({"display": "none"});
+    });
+  }
+});
+
+function init_basket_forms() {
+  $(".spinner").spinner('changed', function (e, newVal, oldVal) {
+    if ($("#kosikform").length) {
+      $('#all-page-products-content').css('position', 'relative').append('<div class="noloader-products-wait"></div><div class="loader-products-wait"></div>');
+      $.ajax({
+        type:    "POST",
+        url:     '',
+        data:    $("#kosikform").serialize(),
+        success: function (data) {
+          basketUpdate(data);
+          init_basket_forms();
+        }
+      });
+    }
+  });
+
+  $("#kosikform .basket-submit-button").click(function () {
+    var elem = $(this).attr('data-hidden-elem');
+    $("#kosikform").append("<input type='hidden' name='" + elem + "' value='1' id='" + elem + "' />");
+
+    $('#all-page-products-content').css('position', 'relative').append('<div class="noloader-products-wait"></div><div class="loader-products-wait"></div>');
+    $.ajax({
+      type:    "POST",
+      url:     '',
+      data:    $("#kosikform").serialize(),
+      success: function (data) {
+        basketUpdate(data);
+        var couponError = $(data).find('#coupon').attr('data-error-message');
+        if (couponError) {
+          showPopup(couponError, 'error');
+        }
+        init_basket_forms();
+      }
+    });
+    return false;
+  });
+
+  function basketUpdate(data){
+    $('#all-page-products-content').html($(data).find('#all-page-products-content').html());
+    $('#shopping_cart_mobile_info').html($(data).find('#shopping_cart_mobile_info').html());
+    $('#shopping_cart_info').html($(data).find('#shopping_cart_info').html());
+    var sumItems = $(data).find('.header-basket__count').html();
+    if (sumItems) {
+      $('.header-basket__count').html($(data).find('.header-basket__count').html());
+    } else {
+      $('.header-basket__count').remove();
+    }
+  }
+
+  $('#coupon').keypress(function (event) {
+    var keycode = (event.keyCode ? event.keyCode : event.which);
+    if (keycode == '13') {
+      return false;
+    }
+  });
+
+  /*$("#kosikform").submit(function() {
+   $('#all-page-products-content').css('position', 'relative').append('<div class="noloader-products-wait"></div><div class="loader-products-wait"></div>');
+   $.ajax({
+   type: "POST",
+   url: '',
+   data: $("#kosikform").serialize(),
+   success: function(data)
+   {
+   $('#all-page-products-content').html($(data).find('#all-page-products-content').html());
+   init_basket_forms();
+   }
+   });
+   
+   return false;
+   });*/
+}
+$(document).ready(function () {
+  $(".nav-toggle").bind("tap", function () {
+    $(this).toggleClass("active");
+    $(".nav-wrap").slideToggle();
+    $("body").toggleClass("nav-collapsed");
+  });
+
+  $(".header-basket a").bind("click", function () {
+    if ($(".nav-toggle").is(":visible") && $(document).width() < 1500) {
+      $(this).toggleClass("active");
+      $(".basket-mobile").slideToggle();
+    } else {
+      window.location.href = this.href;
+    }
+    return false;
+  });
+
+  $(".subnav-toggle").bind("click", function () {
+    var root = $(this).closest("li");
+    root.toggleClass("subnav-expanded");
+    $(".nav").mCustomScrollbar("update");
+  });
+
+  var sticky = new Waypoint.Sticky({
+    element: $('.nav')[0],
+    wrapper: '<div class="nav-sticky-wrapper" />'
+  });
+
+  $(window).load(function () {
+    $(".nav").mCustomScrollbar({
+      theme:             "dark-thick",
+      scrollButtons:     {enable: true},
+      scrollbarPosition: "outside"
+    });
+  });
+});
+
+$(document).ready(function () {
+
+  // Funkce z externí knihovny na marquee efekt textu na hp
+  $('.marquee').marquee({
+    duration: 15000,
+  });
+
+  $('.btn-see-more').click(function () {
+    $('.hide_item').slideDown("slow", function () {
+      // Animation complete.
+    });
+    $(this).css('display', 'none');
+  });
+
+  $('.epilog .top').bind("tap", function () {
+    $('html, body').animate({scrollTop: 0}, 800);
+    return false;
+  });
+
+  $(".tabs-links li").first().find("a").addClass("active");
+  $(".tabs-links a").bind("tap", function () {
+    $(".tabs-links a").removeClass("active");
+    $(".tabs-content .tab").hide();
+    $(this).addClass("active");
+    var id = $(this).attr("href");
+    $(id).fadeIn();
+    return false;
+  });
+  $(".tabs-content .tab").hide().first().show();
+
+  $(".crumb-last").bind("tap", function () {
+    $(".crumbs-links li").show();
+    $(this).addClass("expanded");
+    return false;
+  });
+
+  $(".action.action-print").click(function () {
+    window.print();
+    return false;
+  });
+
+  $(".action.action-fb").click(function () {
+    window.open('https://www.facebook.com/sharer/sharer.php?u=' + location.protocol + '//' + location.host + location.pathname, 'sharer', 'width=626,height=436');
+    return false;
+  });
+
+  $(".action.action-tw").click(function () {
+    window.open('https://twitter.com/share?url=' + location.protocol + '//' + location.host + location.pathname, 'sharer', 'width=626,height=500');
+    return false;
+  });
+
+  //$('.scrollable-section-text').hide();
+  $('.scrollable-section-button').click(function () {
+    $(this).next('.scrollable-section-text').slideToggle();
+    return false;
+  });
+
+  $("#firemni-udaje").on("change", function () {
+    $("#firemni").toggleClass("hide");
+  });
+
+  //stejna vyška nadpisu na mobilu
+  if ($(document).width() < 768) {
+    var hh1 = $(".product-full__label").height();
+    $(".product-full-left").css({"margin-top": hh1});
+  }
+
+});
+$(document).ready(function () {
+  /*$('.closeLeaving').click(function () {
+   setCookie('pageLoading', 99, 7)
+   });*/
+  $('.close-popup-leaving').click(function () {
+    setCookie('leaving', 99, 365)
+  });
+
+  function closeLeavingPopupAfterX() {
+    var $counter = Number(getCookie('leavingCounter')) + 1;
+    var val = $counter;
+    setCookie('leavingCounter', val, 365);
+    if (val >= 3) {
+      setCookie('leaving', 99, 365);
+    }
+  }
+
+  $(document).on("click", '.popup-leave .mfp-close', function (event) {
+    closeLeavingPopupAfterX();
+  });
+
+  $(document).on("click", '.mfp-container', function (e) {
+    if (e.target !== this)
+      return;
+    var $exists = $(this).find(".popup-leave");
+    if ($exists) {
+      closeLeavingPopupAfterX();
+    }
+  });
+  $(document).on("click", '.mfp-content', function (e) {
+    if (e.target !== this)
+      return;
+    var $exists = $(this).find(".popup-leave");
+    if ($exists) {
+      closeLeavingPopupAfterX();
+    }
+  });
+
+  if ($('#leave-page-main').length) {
+    $(document).on("mouseleave", function (e) {
+      var leaving = getCookie('leaving');
+      if (e.pageY - $(window).scrollTop() <= 1 && leaving !== 1 && leaving < 15) {
+        $.magnificPopup.open({
+          items: {
+            src: '#leave-page-main'
+          },
+          type: 'inline'
+        });
+      }
+    });
+
+    if (getParameterByName('newsletter') === 'popup') {
+      $.magnificPopup.open({
+        items: {
+          src: '#leave-page-main'
+        },
+        type: 'inline'
+      });
+    }
+  }
+
+  $("a[href$='jpg'], a[href$='png'], a[href$='gif'], a[href$='bmp'], a[href$='JPG'], a[href$='PNG'], a[href$='GIF'], a[href$='BMP'], a.lightbox").magnificPopup({
+    type: 'image',
+    gallery: {
+      enabled: true
+    }
+  });
+
+  $('.popup-content').magnificPopup({
+    type: 'inline',
+    fixedContentPos: false,
+    fixedBgPos: true,
+    overflowY: 'auto',
+    closeBtnInside: true,
+    preloader: false,
+    midClick: true,
+    removalDelay: 300,
+    mainClass: 'my-mfp-slide-bottom'
+  });
+
+  $('.inline-lightbox').magnificPopup({
+    type: 'inline'
+  });
+
+  $('.button-close-magnific-popup-window').click(function (event) {
+    var magnificPopup = $.magnificPopup.instance;
+    if (magnificPopup) {
+      magnificPopup.close();
+    }
+    event.preventDefault();
+  });
+
+  $('.mfp-wide-popup').height($(window).height() * 0.8);
+
+  $('.popup-youtube').magnificPopup({
+    disableOn: 768,
+    type: 'iframe',
+    mainClass: 'mfp-fade',
+    removalDelay: 160,
+    preloader: false,
+    fixedContentPos: false
+  });
+});
+
+function showPopup(errorMessage, type) {
+  new Messi(errorMessage, {
+    title: 'Vložení slevového kupónu',
+    titleClass: type,
+    buttons: [{id: 0, label: 'Zavřít', val: 'X'}],
+    modal: true,
+    modalOpacity: .5
+  });
+}
+
+$.extend(true, $.magnificPopup.defaults, {
+  tClose: 'Zavřít (Esc)',
+  tLoading: 'Načítá se...',
+  gallery: {
+    tPrev: 'Předchozí',
+    tNext: 'Následující',
+    tCounter: '%curr% / %total%'
+  },
+  image: {
+    tError: '<a href="%url%">Obrázek</a> se nepodařilo načíst.'
+  },
+  ajax: {
+    tError: '<a href="%url%">Obsah</a> se nepodařilo načíst.'
+  }
+});
+
+$(document).ready(function () {
+  productInquiryForm();
+});
+
+function productInquiryForm() {
+  $('#productInquiryForm').submit(function () {
+    var url      = $(this).attr('action');
+    var formData = $(this).closest('form').serializeArray();
+    formData.push({name: 'send', value: true});
+    $.post(baseUrl+'_produkt-dotaz_',
+      {
+        data: JSON.stringify(formData, myEscape)
+      },
+      function (response) {
+        $('#productInquiry').html(response);
+        productInquiryForm();
+      }
+    );
+    return false;
+  });
+}
+
+function myEscape(key, val) {
+  if (typeof (val) != "string")
+    return val;
+  return val
+    .replace(/[\\]/g, '\\\\')
+    .replace(/[\/]/g, '\\/')
+    .replace(/[\b]/g, '\\b')
+    .replace(/[\f]/g, '\\f')
+    .replace(/[\n]/g, '\\n')
+    .replace(/[\r]/g, '\\r')
+    .replace(/[\t]/g, '\\t')
+    .replace(/[\"]/g, '\\"')
+    .replace(/\\'/g, "\\'");
+}
+(function ($) {
+  $.fn.extend({
+    donetyping: function (callback, timeout) {
+      timeout        = timeout || 1e3; // 1 second default timeout
+      var timeoutReference,
+          doneTyping = function (el) {
+            if (!timeoutReference) {
+              return;
+            }
+            timeoutReference = null;
+            callback.call(el);
+          };
+      return this.each(function (i, el) {
+        var $el = $(el);
+        // Chrome Fix (Use keyup over keypress to detect backspace)
+        // thank you @palerdot
+        $el.is(':input') && $el.on('keyup keypress paste', function (e) {
+          // This catches the backspace button in chrome, but also prevents
+          // the event from triggering too premptively. Without this line,
+          // using tab/shift+tab will make the focused element fire the callback.
+          if (e.type === 'keyup' && e.keyCode !== 8) {
+            return;
+          }
+          // Check if timeout has been set. If it has, "reset" the clock and
+          // start over again.
+          if (timeoutReference) {
+            clearTimeout(timeoutReference);
+          }
+          timeoutReference = setTimeout(function () {
+            // if we made it here, our timeout has elapsed. Fire the
+            // callback
+            doneTyping(el);
+          }, timeout);
+        }).on('blur', function () {
+          // If we can, fire the event since we're leaving the field
+          doneTyping(el);
+        });
+      });
+    }
+  });
+})(jQuery);
+
+$(document).ready(function () {
+  if ($('#header-search form input[type="text"]').length && $('#header-search-whisper').length) {
+    init_search_whisper();
+  }
+
+  // vyhledani
+  $("#search-form").submit(function (e) {
+    e.preventDefault(); // zabraňuje odeslání formuláře
+    if ($("#searchText").val() == null || $("#searchText").val().length < 2) {
+      alert(texts['searchAlert']);
+      return false;
+    } else {
+      this.submit(); // ručně odesílá formulář
+      // zakazat dalsi manipulaci s formem po odeslani
+      $(this).find('input, select, textarea').prop('readonly', true);
+    }
+  });
+});
+
+function init_search_whisper() {
+  $('#header-search-whisper').hide();
+
+  $('#selectSearchCategory').change(function () {
+    $('#searchCategory').val($(this).val());
+    $('#whisperer').html('');
+  });
+
+  $('#searchText')
+    .donetyping(function () {
+      var typed = this.value.toLowerCase();
+      if (typed.length > 0) {
+        $.ajax({
+          type:    "POST",
+          url:     $(this).data('url'),
+          data:    {
+            'searchText':       typed,
+            'searchCategoryId': $('#searchCategory').val()
+          },
+          success: function (result) {
+            $('#whisperer').html(result);
+          },
+          error:   function (error) {
+            //console.log('Loading: ' + error);
+          }
+        });
+      } else {
+        $('#whisperer').html('');
+      }
+    }, 500)
+    .blur(function () {
+      $('#header-search-whisper').delay(500).fadeOut();
+    })
+    .focus(function () {
+      $('#header-search-whisper').show();
+    });
+}
+$(document).ready(function () {
+    $('.cat-slider .cat-slides').slick({
+        autoplay: true,
+        autoplaySpeed: 2000
+    });
+
+    $('.product-detail-gallery').slick({
+        slidesToShow: 3,
+        infinite: true
+    });
+
+    $('.product-full__img-mobile').slick({
+        slidesToShow: 1,
+        infinite: true,
+        dots: false,
+        arrows: true
+    });
+});
+
+$(document).ready(function () {
+  customJsSelect(1);
+  var mobileMenuBtn     = document.getElementById("mobile-menu-btn");
+  var mainMenuLess      = document.getElementById("main-menu-less-1500");
+  var basketMobileBtn   = document.getElementById("basket-mobile-btn");
+  var mobileBasketBlock = document.getElementById("basket-mobile-block");
+  var searchMobileBtn   = document.getElementById("search-mobile-btn");
+  var mobileSearch      = document.getElementById("mobile-search"); // Funkce na otevírání a zavírání mobilního menu
+
+  if (mobileMenuBtn) {
+    mobileMenuBtn.onclick = function () {
+      mobileBasketBlock.classList.remove("open");
+
+      if (mobileSearch) {
+        mobileSearch.classList.remove("open");
+      }
+
+      mainMenuLess.classList.toggle("show-menu");
+      mobileMenuBtn.classList.toggle("open");
+    };
+  } // Mobilní menu podkategorie
+
+  if (mainMenuLess) {
+    var lis = mainMenuLess.getElementsByTagName("li");
+
+    var _iterator = _createForOfIteratorHelper(lis),
+        _step;
+
+    try {
+      for (_iterator.s(); !(_step = _iterator.n()).done;) {
+        var li = _step.value;
+
+        if (li.childElementCount === 3) {
+          li.classList.add("submenu-arrow");
+
+          var _iterator2 = _createForOfIteratorHelper(
+            li.getElementsByTagName("a")
+              ),
+              _step2;
+
+          try {
+            var _loop = function _loop() {
+              var a = _step2.value;
+
+              a.onclick = function (event) {
+                if (window.innerWidth <= 768) {
+                  event.preventDefault();
+                  a.parentNode.classList.toggle("submenu-show");
+                }
+              };
+
+              return "break";
+            };
+
+            for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
+              var _ret = _loop();
+
+              if (_ret === "break") break;
+            }
+          } catch (err) {
+            _iterator2.e(err);
+          } finally {
+            _iterator2.f();
+          }
+        }
+      }
+    } catch (err) {
+      _iterator.e(err);
+    } finally {
+      _iterator.f();
+    }
+  } // Funkce na otevírání a zavírání mobilního košíku
+
+  /*if (basketMobileBtn) {
+    basketMobileBtn.onclick = () => {
+      mainMenuLess.classList.remove("show-menu");
+      mobileMenuBtn.classList.remove("open");
+      if (mobileSearch) {
+        mobileSearch.classList.remove("open");
+      }
+      mobileBasketBlock.classList.toggle("open");
+    }
+  }*/
+// Funkce na otevírání mobilního vyhledávání
+
+  if (searchMobileBtn) {
+    searchMobileBtn.onclick = function () {
+      mainMenuLess.classList.remove("show-menu");
+      mobileMenuBtn.classList.remove("open");
+      mobileBasketBlock.classList.remove("open");
+      mobileSearch.classList.toggle("open");
+    };
+  } // Zobrazení tabulek na mobilních zařízeních
+
+  var tabs = document.getElementsByTagName("table");
+
+  if (tabs) {
+    var _iterator3 = _createForOfIteratorHelper(tabs),
+        _step3;
+
+    try {
+      for (_iterator3.s(); !(_step3 = _iterator3.n()).done;) {
+        var tab = _step3.value;
+        var div = document.createElement("div");
+        div.setAttribute("class", "table-wrapper");
+        tab.parentNode.insertBefore(div, tab);
+        div.appendChild(tab);
+      }
+    } catch (err) {
+      _iterator3.e(err);
+    } finally {
+      _iterator3.f();
+    }
+  }
+
+});
+
+function customJsSelect() {
+  var init =
+        arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : 0;
+  var x, i, j, l, ll, selElmnt, a, b, c;
+  x        = document.getElementsByClassName("custom-select");
+  l        = x.length;
+
+  for (i = 0; i < l; i++) {
+    if ((!init && x[i].id === "selectSearchDiv") || x[i].getElementsByTagName("select")[0].id == "f_automobilka" || x[i].getElementsByTagName("select")[0].id == "f_rok" || x[i].getElementsByTagName("select")[0].id == "f_model") {
+      continue;
+    }
+
+    selElmnt = x[i].getElementsByTagName("select")[0];
+    ll       = selElmnt.length;
+    a        = document.createElement("DIV");
+    a.setAttribute("class", "select-selected");
+    a.innerHTML = selElmnt.options[selElmnt.selectedIndex].innerHTML;
+    x[i].appendChild(a);
+    b = document.createElement("DIV");
+    b.setAttribute("class", "select-items select-hide");
+    var oldId = selElmnt.getAttribute("id");
+    b.setAttribute("id", oldId + "-custom");
+
+    for (j = 0; j < ll; j++) {
+      c           = document.createElement("DIV");
+      c.innerHTML = selElmnt.options[j].innerHTML;
+      c.addEventListener("click", function (e) {
+        var y, i, k, s, h, sl, yl;
+        s  = this.parentNode.parentNode.getElementsByTagName("select")[0];
+        sl = s.length;
+        h  = this.parentNode.previousSibling;
+
+        for (i = 0; i < sl; i++) {
+          if (s.options[i].innerHTML == this.innerHTML) {
+            s.selectedIndex = i;
+            h.innerHTML     = this.innerHTML;
+            y               = this.parentNode.getElementsByClassName("same-as-selected");
+            yl              = y.length;
+
+            for (k = 0; k < yl; k++) {
+              y[k].removeAttribute("class");
+            }
+
+            this.setAttribute("class", "same-as-selected");
+            break;
+          }
+        }
+
+        h.click();
+        s.dispatchEvent(new Event("change"));
+      });
+      b.appendChild(c);
+    }
+
+    x[i].appendChild(b);
+    a.addEventListener("click", function (e) {
+      e.stopPropagation();
+      closeAllSelect(this);
+      this.nextSibling.classList.toggle("select-hide");
+      this.classList.toggle("select-arrow-active");
+    });
+  }
+
+  function closeAllSelect(elmnt) {
+    var x,
+        y,
+        i,
+        xl,
+        yl,
+        arrNo = [];
+    x         = document.getElementsByClassName("select-items");
+    y         = document.getElementsByClassName("select-selected");
+    xl        = x.length;
+    yl        = y.length;
+
+    for (i = 0; i < yl; i++) {
+      if (elmnt == y[i]) {
+        arrNo.push(i);
+      } else {
+        y[i].classList.remove("select-arrow-active");
+      }
+    }
+
+    for (i = 0; i < xl; i++) {
+      if (arrNo.indexOf(i)) {
+        x[i].classList.add("select-hide");
+      }
+    }
+  }
+
+  document.addEventListener("click", closeAllSelect);
+}
+
+function _createForOfIteratorHelper(o, allowArrayLike) {
+  var it;
+  if (typeof Symbol === "undefined" || o[Symbol.iterator] == null) {
+    if (
+      Array.isArray(o) ||
+      (it = _unsupportedIterableToArray(o)) ||
+      (allowArrayLike && o && typeof o.length === "number")
+    ) {
+      if (it) o = it;
+      var i = 0;
+      var F = function F() {
+      };
+      return {
+        s: F,
+        n: function n() {
+          if (i >= o.length) return {done: true};
+          return {done: false, value: o[i++]};
+        },
+        e: function e(_e) {
+          throw _e;
+        },
+        f: F
+      };
+    }
+    throw new TypeError(
+      "Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."
+    );
+  }
+  var normalCompletion = true,
+      didErr           = false,
+      err;
+  return {
+    s: function s() {
+      it = o[Symbol.iterator]();
+    },
+    n: function n() {
+      var step         = it.next();
+      normalCompletion = step.done;
+      return step;
+    },
+    e: function e(_e2) {
+      didErr = true;
+      err    = _e2;
+    },
+    f: function f() {
+      try {
+        if (!normalCompletion && it["return"] != null) it["return"]();
+      } finally {
+        if (didErr) throw err;
+      }
+    }
+  };
+}
+
+function _unsupportedIterableToArray(o, minLen) {
+  if (!o) return;
+  if (typeof o === "string") return _arrayLikeToArray(o, minLen);
+  var n = Object.prototype.toString.call(o).slice(8, -1);
+  if (n === "Object" && o.constructor) n = o.constructor.name;
+  if (n === "Map" || n === "Set") return Array.from(o);
+  if (n === "Arguments" || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(n))
+    return _arrayLikeToArray(o, minLen);
+}
+
+function _arrayLikeToArray(arr, len) {
+  if (len == null || len > arr.length) len = arr.length;
+  for (var i = 0, arr2 = new Array(len); i < len; i++) {
+    arr2[i] = arr[i];
+  }
+  return arr2;
+}
+$(document).ready(function () {
+  odberNaProdejne();
+  $("#odber_na_prodejne").click(function () {
+    odberNaProdejne();
+  });
+
+  // dodaci adresa
+  if ($("input[name='dodaci_adresa']:checked").val()) {
+    $("#block-dodaci-adresa").removeClass("hide");
+  } else {
+    $("#block-dodaci-adresa").addClass("hide");
+  }
+  $("#dodaci_adresa").on("change", function () {
+    $("#block-dodaci-adresa").toggleClass("hide");
+  });
+});
+
+function odberNaProdejne() {
+  if ($("input[name='odber_na_prodejne']:checked").val()) {
+    $("#os-odber").addClass("hide");
+    $("#c-country").val('');
+    $("input[name='dodaci_adresa']").removeAttr('checked');
+    $("#dodaci_adresa_checkbox").addClass("hide");
+    $("#block-dodaci-adresa").addClass("hide");
+  } else {
+    $("#os-odber").removeClass("hide");
+    $("#dodaci_adresa_checkbox").removeClass("hide");
+  }
+}
+
+// WISHLIST
+
+$(document).ready(function () {
+
+  var wishlist = [];
+
+  $(document).ready(function () {
+    wishlistSum();
+    if ($('.setWishlist').length) {
+      eventClickSetWishlist();
+    }
+  });
+
+  function wishlistSum() {
+    if ($('#wishlistSum').length && isUserLogged()) {
+      $.post(baseUrl + '_eshopWishlist_', null,
+        function (response) {
+          updateWishlist(response);
+        }
+      );
+    }
+  }
+
+  function isUserLogged() {
+    return $('html').data('user');
+  }
+
+  function eventClickSetWishlist() {
+    $('.setWishlist').off().on('click', function () {
+      if (!isUserLogged()) {
+        alert($(this).attr('title'));
+      } else {
+        $.post(baseUrl + '_eshopWishlist_', {
+            productId: $(this).data('id')
+          },
+          function (response) {
+            updateWishlist(response);
+          }
+        );
+        // page wishlist => delete product from DOM
+        if ($('html').data('page') === 'wishlist' && $(this).attr('data-inwishlist')) {
+          $('a#p' + $(this).data('id')).remove();
+        }
+      }
+      return false;
+    });
+  }
+
+  function updateWishlist(response) {
+    wishlist    = response['wishlist'];
+    var counter = $('#wishlistSumItems');
+    var count   = response['sum'];
+    if (count) {
+      counter.removeClass('hide').html(count);
+    } else {
+      counter.addClass('hide').html('');
+    }
+    updateIconsWishlistInProducts();
+  }
+
+
+  function updateIconsWishlistInProducts() {
+    $('.setWishlist').each(function () {
+      id = $(this).attr('data-id');
+      if ($.inArray(id, wishlist) === -1) {
+        iconWishlistInProducts($(this), 0);
+      } else {
+        iconWishlistInProducts($(this), 1);
+      }
+    });
+  }
+
+  function iconWishlistInProducts(element, set) {
+    var text = (set) ? 'text1' : 'text0';
+    element.attr('title', element.data(text));
+    element.attr('data-inwishlist', set);
+    if (element.hasClass('product-teaser__heart')) {
+      if (set) {
+        element.removeClass("icon-hearth-full--red--disable");
+      } else {
+        element.addClass("icon-hearth-full--red--disable");
+      }
+    }
+    if (element.hasClass('heart')) {
+      element.text(element.data(text));
+      if (set) {
+        element.addClass("heart--active");
+      } else {
+        element.removeClass("heart--active");
+      }
+    }
+  }
+
+});

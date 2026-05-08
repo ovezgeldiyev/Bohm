@@ -1,0 +1,210 @@
+let analytical = 'denied';
+let marketing = 'denied';
+let personalization = 'denied';  // remarketing
+let userData = 'denied';
+let pixel = 'revoke';
+let sklik = '';
+
+export const compliance = (cookiesTool) => {
+    return {
+        cookiesTool,
+        bar: '',
+        options: '',
+        scopes: [],
+        buttonOnlyNecessary: '',
+        buttonCustom: '',
+        buttonNecessary: '',
+        buttonDetail: '',
+        buttonSetting: '',
+        init() {
+            this.bar = document.querySelector('.cb');
+            this.options = document.querySelector('.cb_options');
+            this.scopes = [...document.querySelector('form.cb_options').elements];
+            this.buttonNecessary = document.querySelector('.cb_necessary');
+            this.buttonNecessary.addEventListener('click', this.setOnlyNecessary.bind(this));
+            this.buttonCustom = document.querySelector('.cb_custom');
+            this.buttonCustom.addEventListener('click', this.setCustomAllowed.bind(this));
+            this.buttonDetail = document.querySelector('.cb_detail');
+            this.buttonDetail.addEventListener('click', this.showDetail.bind(this));
+            document.querySelector('.cb_accept').addEventListener('click', this.setAllAllowed.bind(this));
+            document.querySelector('.cb_overlay').addEventListener('click', () => {
+                this.hideBar();
+            });
+            Array.from(document.getElementsByClassName('cookies_setting')).forEach((element) => {
+                element.addEventListener('click', this.toggleBar.bind(this));
+            });
+            if (this.getShown()) {
+                this.getAllowed(false);
+                this.showBar();
+            } else {
+                this.getAllowed();
+            }
+        },
+        hideDetail() {
+            this.options.classList.add('cb_hidden');
+            this.buttonDetail.classList.remove('cb_hidden');
+        },
+        showDetail() {
+            this.options.classList.remove('cb_hidden');
+            this.buttonDetail.classList.add('cb_hidden');
+            this.buttonCustom.classList.remove('cb_hidden');
+        },
+        showBar() {
+            this.hideDetail();
+            this.bar.classList.remove('cb_hidden');
+        },
+        hideBar() {
+            this.hideDetail();
+            this.bar.classList.add('cb_hidden');
+        },
+        toggleBar(e) {
+            e.preventDefault();
+            this.showDetail();
+            this.bar.classList.toggle('cb_hidden');
+        },
+        setOnlyNecessary() {
+            this.checkboxes().forEach(checkbox => checkbox.checked = false);
+            const allowed = this.scopes.filter(el => el.getAttribute('name') && el.hasAttribute('disabled'))
+                .map(el => el.getAttribute('name'));
+            this.saveValues(allowed);
+        },
+        setAllAllowed() {
+            this.checkboxes().forEach(checkbox => checkbox.checked = true);
+            const allowed = this.scopes.map(el => el.getAttribute('name'));
+            this.saveValues(allowed);
+        },
+        checkboxes() {
+            return document.querySelector('form.cb_options').querySelectorAll('input[type=checkbox]:not(:disabled)');
+        },
+        setCustomAllowed() {
+            const allowed = this.scopes.filter(el => el.getAttribute('name') && el.checked)
+                .map(el => el.getAttribute('name'));
+            this.saveValues(allowed);
+        },
+        getAllowed(alwaysSave = true) {
+            let save = false;
+            const allowedCookies = this.cookiesTool.getCookie('cookies_enabled').split(',');
+            this.scopes.forEach((el) => {
+                const name = el.name;
+                el.checked = allowedCookies.includes(name);
+                // + patch for old scope "remarketing"
+                if (el.checked || (allowedCookies.includes('remarketing') && ['marketing', 'personalization', 'userData'].includes(name))) {
+                    el.checked = true;
+                } else if (!el.checked && el.disabled) {
+                    el.checked = true;
+                    if (alwaysSave) {
+                        allowedCookies.push(name);
+                        save = true;
+                    }
+                }
+            });
+            if (save) {
+                this.saveValues(allowedCookies);
+            }
+        },
+        getShown() {
+            return (this.requireNewCompliance(this.bar) || this.cookiesTool.getCookie('cookies_token') === '');
+        },
+        requireNewCompliance(element) {
+            return element.hasAttribute('data-renewal') && element.getAttribute('data-renewal') !== '';
+        },
+        isAllowedScope(scope) {
+            const allowed = this.cookiesTool.getCookie('cookies_enabled').split(',');
+            return allowed.includes(scope);
+        },
+        saveValues(allowed) {
+            const oldToken = this.cookiesTool.getCookie('cookies_token');
+            const newToken = generateToken();
+            const enabled = allowed.join(',');
+            this.cookiesTool.setCookie('cookies_token', newToken, 365);
+            this.cookiesTool.setCookie('cookies_enabled', enabled, 365);
+            updateCookiesOnServer(oldToken);
+            this.bar.classList.add('cb_hidden');
+            analytical = allowed.includes('analytical') ? 'granted' : 'denied';
+            marketing = allowed.includes('marketing') || allowed.includes('remarketing') ? 'granted' : 'denied';
+            personalization = allowed.includes('personalization') || allowed.includes('remarketing') ? 'granted' : 'denied';
+            userData = allowed.includes('userData') || allowed.includes('remarketing') ? 'granted' : 'denied';
+            pixel = allowed.includes('analytical') && allowed.includes('marketing') && allowed.includes('personalization') && allowed.includes('userData') ? 'grant' : 'revoke';
+            sklik = allowed.includes('personalization') ? '1' : '0';
+            consentGranted(analytical, marketing, personalization, userData, pixel, sklik);
+        }
+    };
+};
+
+const updateCookiesOnServer = (oldToken) => {
+    //fetch('/getData/CookiesBar/updateLog?oldToken=' + oldToken)
+    let baseUrl = document.querySelector('html').getAttribute('data-baseurl');
+    fetch(baseUrl + '_cookies-update_?oldToken=' + oldToken)
+        .then(response => response.json())
+        .then(data => {
+            console.log('Cookies on server updated');
+        })
+        .catch(error => console.error(error));
+};
+
+export const cookiesTool = () => ({
+    setCookie: (name, value, expirationDays) => {
+        let currentDate = new Date();
+        currentDate.setDate(currentDate.getDate() + expirationDays);
+        const expires = `expires=${currentDate.toUTCString()}`;
+        document.cookie = `${name}=${value}; ${expires}; path=/;`;
+    },
+    getCookie: name => {
+        const nameEQ = `${name}=`;
+        const decodedCookie = decodeURIComponent(document.cookie);
+        const ca = decodedCookie.split(';');
+        for (let c of ca) {
+            while (c.charAt(0) === ' ') c = c.substring(1);
+            if (c.indexOf(nameEQ) === 0) return c.substring(nameEQ.length);
+        }
+        return '';
+    },
+    deleteCookie: name => {
+        document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;`;
+    }
+});
+
+export const generateToken = (length = 10) => {
+    const milliseconds = new Date().getTime();
+    const characters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890".split('');
+    const tokenParts = [];
+    for (let i = 0; i < length; i++) {
+        const index = Math.floor(Math.random() * characters.length);
+        tokenParts[i] = characters[index];
+    }
+    return `${milliseconds}${tokenParts.join('')}`;
+};
+
+export function consentGranted(analytical = 'denied', marketing = 'denied', personalization = 'denied', userData = 'denied', pixel = 'revoke', sklik = '') {
+    if (typeof gtag === 'function') {
+        console.log(`Update GA consent: 'analytics_storage': ` + analytical + `, 'ad_storage': ` + marketing + `, 'ad_personalization': ` + personalization + `, 'ad_user_data': ` + userData);
+        gtag('consent', 'update', {
+            'ad_storage': marketing,
+            'ad_user_data': userData,
+            'ad_personalization': personalization,
+            'analytics_storage': analytical
+        });
+    } else {
+        console.log('ERROR: function gtag() does not exist!');
+    }
+    if (typeof fbq === 'function') {
+        console.log('Update Pixel consent: ' + pixel);
+        fbq('consent', pixel);
+    } else {
+        console.log('ERROR: function fbq() does not exist!');
+    }
+    if (typeof retargetingConf === 'function' && typeof window.rc.retargetingHit === 'function') {
+        console.log('Update Sklik consent: ' + sklik);
+        window.rc.retargetingHit(retargetingConf(sklik));
+    } else {
+        console.log('ERROR: function retagetingConf() does not exist!');
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const webCookies = compliance(cookiesTool());
+    webCookies.init();
+    document.addEventListener('keydown', () => {
+        webCookies.hideBar();
+    });
+});
